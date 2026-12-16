@@ -31,10 +31,16 @@ jobs:
         run: |
           export THEOS="$HOME/theos"
           make THEOS_PACKAGE_SCHEME=rootless FINALPACKAGE=1
-          ls -lh Tweak/.theos/obj/Eneko.dylib
+          mkdir -p out
+          FOUND=$(find . -name "Eneko.dylib" -not -path "*/arm64/*" -not -path "*/arm64e/*" | head -n 1)
+          if [ -z "$FOUND" ]; then
+            FOUND=$(find . -name "Eneko.dylib" -path "*/arm64/*" | head -n 1)
+          fi
+          cp "$FOUND" out/Eneko.dylib
+          ls -lh out/Eneko.dylib
 
       - name: Upload Eneko.dylib
         uses: actions/upload-artifact@v4
         with:
           name: Eneko-rootless-dylib
-          path: Tweak/.theos/obj/Eneko.dylib
+          path: out/Eneko.dylib
