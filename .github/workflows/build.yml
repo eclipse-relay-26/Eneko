@@ -13,15 +13,14 @@ jobs:
 
       - name: Install Theos (Linux)
         env:
-          THEOS: ${{ env.HOME }}/theos
           DEBIAN_FRONTEND: noninteractive
         run: |
+          export THEOS="$HOME/theos"
           bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
 
       - name: Build Eneko.dylib (rootless)
-        env:
-          THEOS: ${{ env.HOME }}/theos
         run: |
+          export THEOS="$HOME/theos"
           make THEOS_PACKAGE_SCHEME=rootless FINALPACKAGE=1
           ls -lh Tweak/.theos/obj/Eneko.dylib
 
