@@ -1,11 +1,46 @@
 //
 //  Eneko.m
-//  Eneko
-//
-//  Created by Alexandra (@Traurige)
+//  Eneko (Modified: Play once & restart from 00:00 on lock screen wake)
 //
 
 #import "Eneko.h"
+#import <dlfcn.h>
+#import <objc/message.h>
+
+static NSURL* eneko_videoURL(NSString* defaultsID, NSString* key) {
+    Class cls = NSClassFromString(@"GcImagePickerUtils");
+    if (!cls) {
+        dlopen("/var/jb/usr/lib/libgcuniversal.dylib", RTLD_NOW);
+        cls = NSClassFromString(@"GcImagePickerUtils");
+    }
+    if (!cls) {
+        return nil;
+    }
+    SEL sel = NSSelectorFromString(@"videoURLFromDefaults:withKey:");
+    if (![cls respondsToSelector:sel]) {
+        return nil;
+    }
+    return ((NSURL* (*)(id, SEL, NSString*, NSString*))objc_msgSend)(cls, sel, defaultsID, key);
+}
+
+static void eneko_resetLockScreenVideo(void) {
+    if (!lockScreenPlayer) {
+        return;
+    }
+    [lockScreenPlayer pause];
+    [lockScreenPlayer seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+}
+
+static void eneko_restartLockScreenVideo(void) {
+    if (!lockScreenPlayer) {
+        return;
+    }
+    [lockScreenPlayer seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
+        if (isScreenOn && isLockScreenVisible && !isInCall && !(pfDisableInLowPowerMode && isInLowPowerMode)) {
+            [lockScreenPlayer play];
+        }
+    }];
+}
 
 #pragma mark - Lock screen class hooks
 
@@ -13,8 +48,7 @@ static void (* orig_CSCoverSheetViewController_viewDidLoad)(CSCoverSheetViewCont
 static void override_CSCoverSheetViewController_viewDidLoad(CSCoverSheetViewController* self, SEL _cmd) {
     orig_CSCoverSheetViewController_viewDidLoad(self, _cmd);
 
-    // player
-    NSURL* url = [GcImagePickerUtils videoURLFromDefaults:kPreferencesIdentifier withKey:kPreferenceKeyLockScreenWallpaper];
+    NSURL* url = eneko_videoURL(kPreferencesIdentifier, kPreferenceKeyLockScreenWallpaper);
     if (!url) {
         return;
     }
@@ -23,14 +57,13 @@ static void override_CSCoverSheetViewController_viewDidLoad(CSCoverSheetViewCont
 
     lockScreenPlayer = [AVQueuePlayer playerWithPlayerItem:lockScreenPlayerItem];
     [lockScreenPlayer setPreventsDisplaySleepDuringVideoPlayback:NO];
+    [lockScreenPlayer setActionAtItemEnd:AVPlayerActionAtItemEndPause];
 
     if (pfLockScreenVolume == 0) {
         [lockScreenPlayer setMuted:YES];
     } else {
         [lockScreenPlayer setVolume:pfLockScreenVolume];
     }
-
-    lockScreenPlayerLooper = [AVPlayerLooper playerLooperWithPlayer:lockScreenPlayer templateItem:lockScreenPlayerItem];
 
     lockScreenPlayerLayer = [AVPlayerLayer playerLayerWithPlayer:lockScreenPlayer];
     [lockScreenPlayerLayer setVideoGravity:AVLayerVideoGravityResizeAspectFill];
@@ -52,8 +85,7 @@ static void (* orig_SBIconController_viewDidLoad)(SBIconController* self, SEL _c
 static void override_SBIconController_viewDidLoad(SBIconController* self, SEL _cmd) {
     orig_SBIconController_viewDidLoad(self, _cmd);
 
-    // player
-    NSURL* url = [GcImagePickerUtils videoURLFromDefaults:kPreferencesIdentifier withKey:kPreferenceKeyHomeScreenWallpaper];
+    NSURL* url = eneko_videoURL(kPreferencesIdentifier, kPreferenceKeyHomeScreenWallpaper);
     if (!url) {
         return;
     }
@@ -90,7 +122,7 @@ static void SBIconController_adjustFrame(SBIconController* self, SEL _cmd) {
     [homeScreenPlayerLayer setFrame:[[[self view] layer] bounds]];
 }
 
-#pragma mark - Manangement class hooks
+#pragma mark - Management class hooks
 
 static void (* orig_CSCoverSheetViewController_viewWillAppear)(CSCoverSheetViewController* self, SEL _cmd, BOOL animated);
 static void override_CSCoverSheetViewController_viewWillAppear(CSCoverSheetViewController* self, SEL _cmd, BOOL animated) {
@@ -104,7 +136,7 @@ static void override_CSCoverSheetViewController_viewWillAppear(CSCoverSheetViewC
 
     if (lockScreenPlayer) {
         [self adjustFrame];
-        [lockScreenPlayer play];
+        eneko_restartLockScreenVideo();
     }
 
     if (homeScreenPlayer && isHomeScreenVisible) {
@@ -118,12 +150,10 @@ static void override_CSCoverSheetViewController_viewWillDisappear(CSCoverSheetVi
 
     isLockScreenVisible = NO;
 
+    eneko_resetLockScreenVideo();
+
     if ((pfDisableInLowPowerMode && isInLowPowerMode) || isInCall) {
         return;
-    }
-
-    if (lockScreenPlayer) {
-        [lockScreenPlayer pause];
     }
 
     if (homeScreenPlayer && isHomeScreenVisible) {
@@ -147,7 +177,7 @@ static void override_SBIconController_viewWillAppear(SBIconController* self, SEL
     }
 
     if (lockScreenPlayer && isLockScreenVisible) {
-        [lockScreenPlayer pause];
+        eneko_resetLockScreenVideo();
     }
 }
 
@@ -220,7 +250,7 @@ static void override_SBBacklightController_turnOnScreenFullyWithBacklightSource(
     }
 
     if (lockScreenPlayer) {
-        [lockScreenPlayer play];
+        eneko_restartLockScreenVideo();
     }
 
     if (homeScreenPlayer) {
@@ -234,9 +264,7 @@ static void override_SBLockScreenManager_lockUIFromSource_withOptions(SBLockScre
 
     isScreenOn = NO;
 
-    if (lockScreenPlayer) {
-        [lockScreenPlayer pause];
-    }
+    eneko_resetLockScreenVideo();
 
     if (homeScreenPlayer) {
         [homeScreenPlayer pause];
@@ -438,7 +466,7 @@ static BOOL override_NSProcessInfo_isLowPowerModeEnabled(NSProcessInfo* self, SE
         dispatch_async(dispatch_get_main_queue(), ^{
             if (lockScreenPlayer) {
                 [lockScreenPlayerLayer setHidden:YES];
-                [lockScreenPlayer pause];
+                eneko_resetLockScreenVideo();
             }
 
             if (homeScreenPlayer) {
@@ -449,8 +477,8 @@ static BOOL override_NSProcessInfo_isLowPowerModeEnabled(NSProcessInfo* self, SE
     } else {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (lockScreenPlayer && isLockScreenVisible) {
-                [lockScreenPlayer play];
                 [lockScreenPlayerLayer setHidden:NO];
+                eneko_restartLockScreenVideo();
             } else if (homeScreenPlayer && isHomeScreenVisible) {
                 [homeScreenPlayer play];
                 [homeScreenPlayerLayer setHidden:NO];

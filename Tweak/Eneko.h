@@ -7,8 +7,8 @@
 
 #import <substrate.h>
 #import <AVFoundation/AVFoundation.h>
+#import <CoreMedia/CoreMedia.h>
 #import <UIKit/UIKit.h>
-#import "GcUniversal/GcImagePickerUtils.h"
 #import "../Preferences/PreferenceKeys.h"
 #import "../Preferences/NotificationKeys.h"
 
