@@ -6,29 +6,24 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Install ldid
+      - name: Install Theos (Linux)
         env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew install ldid
-
-      - name: Install Theos and SDKs
+          THEOS: ${{ env.HOME }}/theos
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          git clone --depth 1 --recursive --shallow-submodules https://github.com/theos/theos.git $HOME/theos
-          curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
-          unzip -q master.zip
-          mkdir -p $HOME/theos/sdks
-          cp -R sdks-master/*.sdk $HOME/theos/sdks/
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
 
       - name: Build Eneko.dylib (rootless)
         env:
           THEOS: ${{ env.HOME }}/theos
         run: |
           make THEOS_PACKAGE_SCHEME=rootless FINALPACKAGE=1
+          ls -lh Tweak/.theos/obj/Eneko.dylib
 
       - name: Upload Eneko.dylib
         uses: actions/upload-artifact@v4
