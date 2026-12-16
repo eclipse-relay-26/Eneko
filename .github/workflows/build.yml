@@ -1,0 +1,35 @@
+name: Build Eneko Rootless
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install ldid
+        run: brew install ldid
+
+      - name: Install Theos and SDKs
+        run: |
+          git clone --recursive https://github.com/theos/theos.git $HOME/theos
+          curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
+          unzip -q master.zip
+          mkdir -p $HOME/theos/sdks
+          cp -R sdks-master/*.sdk $HOME/theos/sdks/
+
+      - name: Build Eneko.dylib (rootless)
+        env:
+          THEOS: ${{ env.HOME }}/theos
+        run: |
+          make THEOS_PACKAGE_SCHEME=rootless FINALPACKAGE=1
+
+      - name: Upload Eneko.dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: Eneko-rootless-dylib
+          path: Tweak/.theos/obj/Eneko.dylib
